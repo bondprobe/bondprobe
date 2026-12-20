@@ -24,10 +24,8 @@ and returns the CLI's JSON report to the agent:
   "Solana mainnet, 0.05 USDC").
 - `signedOrPaid` — always `false` for a check.
 
-Only https URLs are checked. Plain http is accepted on loopback
-(localhost, 127.0.0.1, ::1) so the local test server below can be used —
-the same carve-out the CLI itself makes. Any other http URL is refused
-by the tool before the CLI is even started.
+Only https URLs are checked. Every non-https URL, including loopback
+addresses, is refused by the tool before the CLI is even started.
 
 ## Install
 
@@ -58,27 +56,28 @@ The agent's answer reports the price and `fixes: 0`.
 Against a local server that answers a broken 402:
 
 ```sh
-python local_broken402.py          # serves http://127.0.0.1:8402/paid
-python main.py http://127.0.0.1:8402/paid
+python local_broken402.py          # serves https://127.0.0.1:8402/paid
+python main.py https://127.0.0.1:8402/paid
 ```
 
 The check reports `fixes: 1` (the `PAYMENT-REQUIRED` header cannot be
-decoded) and the agent says it will not pay.
+decoded) and the agent says it will not pay. The fixture creates a
+test-only self-signed certificate and trusts only its CA for the local
+check; the CA file is stored in the git-ignored `.local_tls/` directory.
 
 ## Files
 
 - `tool.py` — the CrewAI custom tool (the check itself).
 - `main.py` — one agent, one task: check a URL from the command line
   and report price, fixes and verdict.
-- `local_broken402.py` — a ~20-line server answering a broken 402, for
+- `local_broken402.py` — a small HTTPS server answering a broken 402, for
   the will-not-pay case.
 - `requirements.txt` — pinned versions.
 
 ## Versions used to run this example
 
-- Python 3.12.3, crewai 1.15.50 (see `requirements.txt`)
+- Python 3.12.3, crewai 1.15.50, trustme 1.2.1 (see `requirements.txt`)
 - Node v24.22.1, `@agent402-dev/pay-server` 0.15.6 (exact version in `tool.py`, fetched by `npx`; the CLI gets only the environment npx needs)
 - The tool checks only the origin given on the command line (scheme, host and port)
 - On Windows run it under WSL: the tool starts `npx` without a shell, and Windows only has `npx.cmd`
-- Model: see the pull request description for the model the runs were
-  made with.
+- Model: `gpt-4o-mini` (the default configured by `main.py`).

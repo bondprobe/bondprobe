@@ -2,7 +2,7 @@
 
 Usage:
     python main.py https://<a live x402 endpoint>
-    python main.py http://127.0.0.1:8402/paid   # with local_broken402.py
+    python main.py https://127.0.0.1:8402/paid  # with local_broken402.py
 
 The agent has only the pre-pay check tool. It has no wallet and no way
 to pay: it reports the price and the check findings, and it will not
