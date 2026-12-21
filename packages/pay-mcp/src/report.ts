@@ -2,7 +2,7 @@
 // seller receipts, and what is left of today's limits. Read only. Counts signed payments the same way the daily limits
 // do: every signed payment counts as spent whatever its result (to be conservative); fee-only signatures (amount "0") do not.
 import type { HistoryEntry, PaymentResult } from './history.js';
-import type { PayPolicy } from './policy.js';
+import { type PayPolicy, usdCapToAtomic } from './policy.js';
 import { formatUnits } from './units.js';
 import { EVM_USDC } from './evm-policy.js';
 
@@ -41,7 +41,7 @@ export function spendingReport(entries: HistoryEntry[], policy: PayPolicy, range
   // USDC on Base counts as USDC, as the daily limits count it (summed across chains); usdcByNetwork shows the split
   const sym = (mint?: string): Sym | null => (!mint ? null : mint === policy.mints.USDC || isEvmUsdc(mint) ? 'USDC' : mint === policy.mints.PREQ ? 'PREQ' : mint === policy.mints.A402 ? 'A402' : null);
   const inRange = entries.filter((e) => { const d = e.at.slice(0, 10); return d >= range.from && d <= range.to; });
-  const spent = (e: HistoryEntry) => e.signed && !!e.amount && /^\d+$/.test(e.amount) && e.amount !== '0';
+  const spent = (e: HistoryEntry) => e.signed && e.sent !== false && !!e.amount && /^\d+$/.test(e.amount) && e.amount !== '0';
   const total = acc(), byRecipient = new Map<string, Acc>(), byHost = new Map<string, Acc>(), byDay = new Map<string, Acc>();
   const results: Partial<Record<PaymentResult, number>> = {};
   let otherAssetPayments = 0, feeOnlySignatures = 0;
@@ -73,7 +73,7 @@ export function spendingReport(entries: HistoryEntry[], policy: PayPolicy, range
   const t = entries.filter((e) => e.at.slice(0, 10) === today && spent(e));
   const tUsd = t.filter((e) => sym(e.mint) === 'USDC').reduce((x, e) => x + BigInt(e.amount!), 0n);
   const tPreq = t.filter((e) => sym(e.mint) === 'PREQ').reduce((x, e) => x + BigInt(e.amount!), 0n);
-  const capUsd = BigInt(Math.round(policy.maxUsdPerDay * 1e6));
+  const capUsd = usdCapToAtomic(policy.maxUsdPerDay);
   const preqCap = policy.tokenLimits.PREQ.perDay;
   const left = (cap: bigint, used: bigint) => (cap > used ? cap - used : 0n);
 

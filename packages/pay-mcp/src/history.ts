@@ -71,7 +71,8 @@ export function jsonlHistory(path: string, mints: () => { USDC: string; PREQ: st
   // USD limits are summed across chains: Solana USDC and USDC on Base (and Base Sepolia, conservatively) all count.
   // Older entries without a network are read as Solana, exactly as before
   const isUsdc = (mint: string | undefined, usdc: string) => !!mint && ((!!usdc && mint === usdc) || EVM_USDC_ADDRESSES.has(mint.toLowerCase()));
-  const usdOf = (xs: HistoryEntry[], usdc: string) => xs.filter((e) => isUsdc(e.mint, usdc) && e.amount).reduce((s, e) => s + Number(e.amount) / 1e6, 0);
+  const usdOf = (xs: HistoryEntry[], usdc: string) =>
+    Number(xs.filter((e) => isUsdc(e.mint, usdc) && e.amount && /^\d+$/.test(e.amount)).reduce((s, e) => s + BigInt(e.amount!), 0n)) / 1e6;
   const sumOf = (xs: HistoryEntry[], mint: string) => (mint ? xs.filter((e) => e.mint === mint && e.amount && /^\d+$/.test(e.amount)).reduce((s, e) => s + BigInt(e.amount!), 0n) : 0n);
   // Existing history files from earlier versions are made owner-only too (the mode on create only covers new files)
   try { if (existsSync(path)) chmodSync(path, 0o600); } catch { /* not supported on this file system: nothing to do */ }

@@ -451,9 +451,9 @@ export function createAgent(d: AgentDeps) {
         return { result: 'refused', reasons, ...(signed ? { signedButNotSent: true } : {}), options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
       }
       if (!(e instanceof EvmAuthorizationMismatch)) throw e;
-      // Signed but the signed values differ from what was checked: nothing is sent
-      record({ ...base, ...pay, result: 'refused', reasons: [e.message], signed: true });
-      return { result: 'refused', reasons: [e.message], options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
+      // Signed but the signed values differ from what was checked: nothing is sent (does not use up the caps)
+      record({ ...base, ...pay, result: 'refused', reasons: [e.message], signed: true, sent: false });
+      return { result: 'refused', reasons: [e.message], signedButNotSent: true, options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
     }
     protectPaymentHeader(p, header);
     // After signing, a dropped connection or a broken response body must still be recorded as a signed payment,
