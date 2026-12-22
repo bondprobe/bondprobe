@@ -10,7 +10,7 @@ We renamed Agent402 to BondProbe to avoid confusion with unrelated projects that
 
 | Where | Old | New |
 |---|---|---|
-| npm packages | `@agent402-dev/<name>` | `@bondprobe/<name>` (same package names, same versions) |
+| npm packages | `@agent402-dev/<name>` | `@bondprobe/<name>` (same package names; check published versions for new pins) |
 | Command-line tools | `agent402-pay-mcp`, `agent402-check-mcp`, `agent402-bond-seller-mcp`, `agent402-pay-server` | `bondprobe-pay-mcp`, `bondprobe-check-mcp`, `bondprobe-bond-seller-mcp`, `bondprobe-pay-server` (`check402` is unchanged) |
 | MCP Registry | `io.github.agent402-dev/a402-pay-mcp`, `…/a402-check-mcp`, `…/bond-seller-mcp` | `io.github.bondprobe/pay-mcp`, `…/check-mcp`, `…/bond-seller-mcp` |
 | Plugin marketplace (Claude Code, Codex) | `agent402-dev/agent402-toolkit`, plugins `agent402-pay@agent402`, `agent402-sell@agent402`, `agent402-check@agent402` | `bondprobe/bondprobe`, plugins `bondprobe-pay@bondprobe`, `bondprobe-sell@bondprobe`, `bondprobe-check@bondprobe` |
