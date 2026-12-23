@@ -216,6 +216,8 @@ export function resolveResourceUrl(raw: string, requestUrl: string): { ok: true;
 export interface DayUsage {
   count: number;
   usd: number;
+  /** USDC total in base units (exact; compared instead of the floating-point `usd` when present) */
+  usdAtomic?: bigint;
   /** Total PREQ signed today (base units) */
   preq: bigint;
   /** Total A402 (v1) signed today (base units) */
@@ -258,9 +260,14 @@ export function needsLock(p: PayPolicy, e: { asset: AssetSymbol | null; usd: num
 export interface RecipientUsage {
   count: number;
   usd: number;
+  /** USDC total in base units (exact; compared instead of the floating-point `usd` when present) */
+  usdAtomic?: bigint;
   preq: bigint;
 }
 const NO_RECIPIENT_USAGE: RecipientUsage = { count: 0, usd: 0, preq: 0n };
+/** Exact USDC base units of a usage or a USD amount: the atomic field when present, rounded from the number otherwise */
+const usdAtomicOf = (u: { usd: number; usdAtomic?: bigint }) => u.usdAtomic ?? BigInt(Math.round(u.usd * 1e6));
+const capAtomicOf = (usd: number) => BigInt(Math.round(usd * 1e6));
 
 export interface Evaluated {
   requirement: PaymentRequirements;
@@ -339,8 +346,9 @@ export function evaluate(p: PayPolicy, r: PaymentRequirements, usage: DayUsage, 
   if (asset === 'USDC' && amount > 0n) {
     usd = Number(amount) / 1e6;
     if (usd > p.maxUsdPerPayment) reasons.push(`over_per_payment_limit: ${usd} USD > ${p.maxUsdPerPayment} USD`);
-    if (usage.usd + usd > p.maxUsdPerDay) reasons.push(`over_daily_usd_limit: ${usage.usd} + ${usd} > ${p.maxUsdPerDay} USD`);
-    if (p.maxUsdPerRecipientPerDay !== null && recipient.usd + usd > p.maxUsdPerRecipientPerDay) {
+    // Compared in exact base units: a float sum like 0.9800000000000004 + 0.02 would refuse a payment exactly at the cap
+    if (usdAtomicOf(usage) + amount > capAtomicOf(p.maxUsdPerDay)) reasons.push(`over_daily_usd_limit: ${usage.usd} + ${usd} > ${p.maxUsdPerDay} USD`);
+    if (p.maxUsdPerRecipientPerDay !== null && usdAtomicOf(recipient) + amount > capAtomicOf(p.maxUsdPerRecipientPerDay)) {
       reasons.push(`over_daily_recipient_usd_limit: ${recipient.usd} + ${usd} > ${p.maxUsdPerRecipientPerDay} USD to ${sv(r.payTo)} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
     }
   }
@@ -383,8 +391,10 @@ export function chooseWithReason(p: PayPolicy, evs: Evaluated[], preferChain: Ch
 /** Warnings when today's usage has reached a share (default 80%) of a daily cap. Informational only; the caps themselves are enforced by evaluate() */
 export function nearLimits(p: PayPolicy, usage: DayUsage, share = 0.8): string[] {
   const w: string[] = [];
-  const usd = Math.round(usage.usd * 1e6) / 1e6;
-  if (p.maxUsdPerDay > 0 && usd >= p.maxUsdPerDay * share - 1e-9) w.push(`near_daily_usd_limit: ${usd} of ${p.maxUsdPerDay} USD used today (UTC)`);
+  const usedAtomic = usdAtomicOf(usage);
+  const usd = Number(usedAtomic) / 1e6;
+  const shareAtomic = BigInt(Math.round(share * 1e6));
+  if (p.maxUsdPerDay > 0 && usedAtomic * 1000000n >= capAtomicOf(p.maxUsdPerDay) * shareAtomic) w.push(`near_daily_usd_limit: ${usd} of ${p.maxUsdPerDay} USD used today (UTC)`);
   if (p.maxPaymentsPerDay > 0 && usage.count >= p.maxPaymentsPerDay * share) w.push(`near_daily_count_limit: ${usage.count} of ${p.maxPaymentsPerDay} payments today (UTC)`);
   const preqCap = p.tokenLimits.PREQ.perDay;
   if (preqCap !== null && usage.preq * 100n >= preqCap * BigInt(Math.round(share * 100))) {

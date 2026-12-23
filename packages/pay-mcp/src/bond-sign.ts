@@ -138,12 +138,15 @@ export function dailyCheck(d: BondSignDeps, a: BondAsset, amount: bigint, recipi
   const out: string[] = [];
   if (recipient) {
     const r = d.history.recipientToday(recipient, d.now?.());
-    if (a.symbol === 'USDC' && d.policy.maxUsdPerRecipientPerDay !== null && r.usd + toUsd(amount) > d.policy.maxUsdPerRecipientPerDay + 1e-9) out.push(`over_daily_recipient_usd_limit: ${r.usd} + ${toUsd(amount)} > ${d.policy.maxUsdPerRecipientPerDay} USD to ${recipient} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
+    // Exact base units (as policy.evaluate): float sums drift and refuse payments exactly at the cap
+    const rAtomic = r.usdAtomic ?? BigInt(Math.round(r.usd * 1e6));
+    if (a.symbol === 'USDC' && d.policy.maxUsdPerRecipientPerDay !== null && rAtomic + amount > BigInt(Math.round(d.policy.maxUsdPerRecipientPerDay * 1e6))) out.push(`over_daily_recipient_usd_limit: ${r.usd} + ${toUsd(amount)} > ${d.policy.maxUsdPerRecipientPerDay} USD to ${recipient} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
     if (a.symbol !== 'USDC' && d.policy.maxPreqPerRecipientPerDay !== null && r.preq + amount > d.policy.maxPreqPerRecipientPerDay) out.push(`over_daily_recipient_preq_limit: ${fmt(a, r.preq)} + ${fmt(a, amount)} > ${fmt(a, d.policy.maxPreqPerRecipientPerDay)} to ${recipient} (X402_MAX_PREQ_PER_RECIPIENT_PER_DAY_ATOMIC)`);
   }
   if (t.count + 1 > d.policy.maxPaymentsPerDay) out.push(`daily payment count reached (${d.policy.maxPaymentsPerDay}, X402_MAX_PAYMENTS_PER_DAY)`);
   if (a.symbol === 'USDC') {
-    if (t.usd + toUsd(amount) > d.policy.maxUsdPerDay + 1e-9) out.push(`daily USDC cap: ${t.usd} USD used + ${toUsd(amount)} USD > ${d.policy.maxUsdPerDay} USD (X402_MAX_USD_PER_DAY)`);
+    const tAtomic = t.usdAtomic ?? BigInt(Math.round(t.usd * 1e6));
+    if (tAtomic + amount > BigInt(Math.round(d.policy.maxUsdPerDay * 1e6))) out.push(`daily USDC cap: ${t.usd} USD used + ${toUsd(amount)} USD > ${d.policy.maxUsdPerDay} USD (X402_MAX_USD_PER_DAY)`);
   } else {
     const cap = d.policy.tokenLimits.PREQ.perDay ?? 0n;
     if (t.preq + amount > cap) out.push(`daily PREQ cap: ${fmt(a, t.preq)} used + ${fmt(a, amount)} > ${fmt(a, cap)} (X402_MAX_PREQ_PER_DAY_ATOMIC)`);
