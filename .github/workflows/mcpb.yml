@@ -1,0 +1,54 @@
+name: Read-only extension (.mcpb)
+
+# Builds the read-only Claude Desktop extension from the tag of a published release and attaches
+# bondprobe-readonly-<version>.mcpb and its .sha256 to that release. Existing assets are never replaced.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcpb-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  mcpb:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload release assets only
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run packages/pay-mcp/test/pay-mcp-readonly.test.ts
+      - run: npx tsx scripts/prepare-npm.ts
+      - run: npx tsx scripts/build-mcpb.ts
+      - name: Attach to the release (both files, never replacing an existing asset)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          built=(out/mcpb/bondprobe-readonly-*.mcpb)
+          if [ "${#built[@]}" -ne 1 ]; then echo "expected exactly one .mcpb, found ${#built[@]}"; exit 1; fi
+          f="${built[0]}"; name=$(basename "$f")
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          has() { grep -Fxq -- "$1" <<< "$assets"; }
+          if has "$name" && has "$name.sha256"; then
+            echo "$name and its .sha256 are already attached to $TAG"
+          elif has "$name" || has "$name.sha256"; then
+            echo "only one of $name / $name.sha256 is attached to $TAG: remove it from the release and re-run this workflow"
+            exit 1
+          else
+            gh release upload "$TAG" "$f" "$f.sha256"
+          fi

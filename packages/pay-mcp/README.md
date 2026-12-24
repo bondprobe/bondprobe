@@ -201,6 +201,25 @@ With only `X402_ALLOWED_DOMAINS` set and no wallet, `bond_find_sellers`, `x402_q
 
 From 0.17.0 the npm package is one bundled build with no dependencies to install (about 4 MB); on Windows with an empty npm cache the first `npx` start answered the MCP client in about 8 seconds. Base payments need the add-on (see Base below), which downloads about 65 MB on its first start. If your MCP client still times out on the first start, run `npx -y @bondprobe/pay-mcp help` once in a terminal (it only downloads the package and prints help), then restart the client.
 
+## Claude Desktop: read-only extension (no wallet, no terminal)
+A one-file extension for Claude Desktop with two tools only: `setup_check` and `bond_v2_exposure`. It loads no wallet and offers no signing or payment tool. Solana only.
+
+1. Download `bondprobe-readonly-<version>.mcpb` from the [GitHub releases](https://github.com/bondprobe/bondprobe/releases) (the `.sha256` file next to it holds its SHA-256).
+2. In Claude Desktop open Settings > Extensions (on Windows: Settings > Desktop app > Extensions), then Advanced settings > Install extension, and pick the file. Double-clicking the file may not open Claude Desktop on every install, and dragging it into a chat only attaches it as a file.
+3. Leave the settings empty to use Solana mainnet and the public RPC, or enter your own `https://` RPC address (kept in the system keychain and never shown by the tools).
+4. Ask Claude to run `setup_check`. It reports each step as pass, warn, fail or skipped, with what to do next.
+
+When installing this extension, Claude Desktop may show two notices: the extension can access everything on your computer, and its developer has not been verified by Anthropic. Installing means continuing past them. This extension reads only the Solana RPC and, once per `setup_check`, the public GitHub releases list (turn this off in its settings).
+
+If something fails:
+- Not listed after installing: restart Claude Desktop, then check Settings > Extensions that it is enabled.
+- `setup_check` says the RPC address is not valid or not https: fix it in the extension settings, or clear it to use the public RPC.
+- RPC fails with a time-out, name lookup or connection error: check your internet connection; with your own RPC address, check it in your provider's dashboard.
+- RPC rate limit (HTTP 429): wait a little and try again (if a waiting time is shown, wait that long), or use your own RPC address.
+- Wrong network: the RPC serves a different Solana network than the one chosen in the settings; change one of them.
+
+Updates are not installed automatically: when `setup_check` reports a newer version, download it and install it the same way (it replaces the old one).
+
 ## Create a payment wallet
 ```bash
 npx -y @bondprobe/pay-mcp init

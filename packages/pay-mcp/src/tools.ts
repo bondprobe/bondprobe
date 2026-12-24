@@ -157,7 +157,7 @@ export function formElicitationSupported(cap: unknown): boolean {
 }
 
 export function createPayServer(d: PayServerDeps): McpServer {
-  const server = new McpServer({ name: 'bondprobe-pay', version: '0.25.0' }, d.mcpTasks ? taskServerOptions() : undefined);
+  const server = new McpServer({ name: 'bondprobe-pay', version: '0.26.0' }, d.mcpTasks ? taskServerOptions() : undefined);
   const confirm = async (message: string, label = 'Approve this payment or deposit as described above'): Promise<ConfirmAnswer> => {
     if (!formElicitationSupported(server.server.getClientCapabilities()?.elicitation)) return 'unsupported';
     try {
