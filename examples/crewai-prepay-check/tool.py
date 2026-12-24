@@ -6,10 +6,8 @@ returns the CLI's JSON report to the agent: how many things need fixing
 option) and `signedOrPaid` (always false — the check sends one request
 without a payment header; nothing is signed or paid, and no key is read).
 
-Only https URLs are checked. Plain http is accepted on loopback hosts
-(localhost, 127.0.0.1, ::1) so a local test server can be checked, the
-same carve-out the CLI itself makes; any other http URL is refused
-before the CLI is even started.
+Only https URLs are checked. Every non-https URL is refused before the
+CLI is even started.
 
 The tool is bound to the origin (scheme, host and port) the operator
 approved: text from a seller's 402 answer cannot make the agent check a
@@ -21,6 +19,7 @@ import json
 import os
 import subprocess
 import tempfile
+from pathlib import Path
 from urllib.parse import urlparse
 
 from crewai.tools import BaseTool
@@ -34,7 +33,6 @@ CHILD_ENV_KEYS = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYS
                   "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
                   "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE")
 CHILD_ENV_PREFIXES = ("npm_config_", "NPM_CONFIG_")
-LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 CHECK_TIMEOUT_SECONDS = 120
 
 
@@ -52,10 +50,11 @@ def _origin(url: str) -> tuple[str, str, int | None] | None:
 
 
 def _checkable(url: str) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme == "https" and parsed.hostname:
-        return True
-    return parsed.scheme == "http" and (parsed.hostname or "") in LOOPBACK_HOSTS
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and bool(parsed.hostname)
 
 
 class PrepayCheckTool(BaseTool):
@@ -92,13 +91,25 @@ class PrepayCheckTool(BaseTool):
                     "url": url,
                     "refused": True,
                     "reason": (
-                        "Only https URLs are checked (http is allowed on "
-                        "loopback for local testing). The check was not "
+                        "Only https URLs are checked. The check was not "
                         "started; nothing was requested, signed or paid."
                     ),
                 }
             )
         try:
+            child_env = {
+                k: v
+                for k, v in os.environ.items()
+                if k in CHILD_ENV_KEYS or k.startswith(CHILD_ENV_PREFIXES)
+            }
+            if (urlparse(url).hostname or "").lower() in {
+                "localhost",
+                "127.0.0.1",
+                "::1",
+            }:
+                local_ca = Path(__file__).with_name(".local_tls") / "ca.pem"
+                if local_ca.is_file():
+                    child_env["NODE_EXTRA_CA_CERTS"] = str(local_ca)
             proc = subprocess.run(
                 ["npx", "-y", PAY_SERVER_PACKAGE, "check", url, "--json"],
                 capture_output=True,
@@ -108,7 +119,7 @@ class PrepayCheckTool(BaseTool):
                 # workspaces repo, npx would resolve the package to the
                 # local workspace instead of the published one.
                 cwd=tempfile.gettempdir(),
-                env={k: v for k, v in os.environ.items() if k in CHILD_ENV_KEYS or k.startswith(CHILD_ENV_PREFIXES)},
+                env=child_env,
             )
         except FileNotFoundError:
             return json.dumps(
