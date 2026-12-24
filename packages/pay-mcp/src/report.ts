@@ -41,7 +41,8 @@ export function spendingReport(entries: HistoryEntry[], policy: PayPolicy, range
   // USDC on Base counts as USDC, as the daily limits count it (summed across chains); usdcByNetwork shows the split
   const sym = (mint?: string): Sym | null => (!mint ? null : mint === policy.mints.USDC || isEvmUsdc(mint) ? 'USDC' : mint === policy.mints.PREQ ? 'PREQ' : mint === policy.mints.A402 ? 'A402' : null);
   const inRange = entries.filter((e) => { const d = e.at.slice(0, 10); return d >= range.from && d <= range.to; });
-  const spent = (e: HistoryEntry) => e.signed && !!e.amount && /^\d+$/.test(e.amount) && e.amount !== '0';
+  // sent === false: the signed payment never left, so it does not use up the caps (as history.today() and policy.evaluate())
+  const spent = (e: HistoryEntry) => e.signed && e.sent !== false && !!e.amount && /^\d+$/.test(e.amount) && e.amount !== '0';
   const total = acc(), byRecipient = new Map<string, Acc>(), byHost = new Map<string, Acc>(), byDay = new Map<string, Acc>();
   const results: Partial<Record<PaymentResult, number>> = {};
   let otherAssetPayments = 0, feeOnlySignatures = 0;

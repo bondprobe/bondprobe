@@ -612,9 +612,10 @@ export function createAgent(d: AgentDeps) {
         return { result: 'refused', reasons, ...(signed ? { signedButNotSent: true } : {}), options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network }, ...(j8 && intentId ? { s8: { ...s8out, blockedReason: e.message.startsWith('s8:') ? e.message.slice(3) : 'signing_refused', guaranteeScope: S8_GUARANTEE_SCOPE } } : {}) };
       }
       if (!(e instanceof EvmAuthorizationMismatch)) throw e;
-      // Signed but the signed values differ from what was checked: nothing is sent
-      record({ ...base, ...pay, result: 'refused', reasons: [e.message], signed: true });
-      return { result: 'refused', reasons: [e.message], options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
+      // Signed but the signed values differ from what was checked: nothing is sent, so the attempt does not use up the
+      // caps (same as the SVM boundary path above)
+      record({ ...base, ...pay, result: 'refused', reasons: [e.message], signed: true, sent: false });
+      return { result: 'refused', reasons: [e.message], signedButNotSent: true, options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
     }
     try { protectPaymentHeader(p, header); } catch (e) { endAttempt(); throw e; }
     // S8 ④: recorded (and the checkpoint moved) before the signed payment leaves this wrapper; a refusal here sends nothing

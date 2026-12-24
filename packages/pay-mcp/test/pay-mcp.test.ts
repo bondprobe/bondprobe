@@ -111,7 +111,7 @@ describe('normal payment and history', () => {
     const raw = readFileSync(t.file, 'utf8');
     expect(raw).not.toContain('SIGNED-PAYLOAD');
     expect(raw).not.toMatch(/secret|privateKey|payment-signature/i);
-    expect(t.history.today()).toEqual({ count: 1, usd: 0.02, preq: 0n, a402: 0n });
+    expect(t.history.today()).toEqual({ count: 1, usd: 0.02, usdAtomic: 20000n, preq: 0n, a402: 0n });
   });
   it('server returns 402 again after payment → does not sign again (rejected_by_server)', async () => {
     const t = agentWith(BASE, { [`${HOST}/paid`]: () => r402([req()]) });
@@ -136,7 +136,7 @@ describe('normal payment and history', () => {
       expect(r.reasons!.join(' ')).toContain('network_error_after_signing');
       expect(t.wallet.n).toBe(1);
       expect(t.history.list()[0]).toMatchObject({ result: 'unknown', signed: true, amount: '20000', payTo: TRUSTED });
-      expect(t.history.today()).toEqual({ count: 1, usd: 0.02, preq: 0n, a402: 0n });
+      expect(t.history.today()).toEqual({ count: 1, usd: 0.02, usdAtomic: 20000n, preq: 0n, a402: 0n });
       const again = await t.agent.payAndFetch({ url: `https://${HOST}/paid` });
       expect(again.result).toBe('refused');
       expect(again.reasons!.join()).toContain('over_daily_usd_limit');
@@ -180,7 +180,7 @@ describe('PREQ limits (per payment and daily total; PREQ rejected if not set)', 
     const t = agentWith({ ...preqEnv, X402_MAX_PREQ_ATOMIC: '10000000', X402_MAX_PREQ_PER_DAY_ATOMIC: '15000000' }, routesFor('8000000'));
     const ok = await t.agent.payAndFetch({ url: `https://${HOST}/paid` });
     expect(ok).toMatchObject({ result: 'paid', payment: { asset: 'PREQ', amount: '8000000' } });
-    expect(t.history.today()).toEqual({ count: 1, usd: 0, preq: 8_000_000n, a402: 0n });
+    expect(t.history.today()).toEqual({ count: 1, usd: 0, usdAtomic: 0n, preq: 8_000_000n, a402: 0n });
     const over = await t.agent.payAndFetch({ url: `https://${HOST}/paid` });
     expect(over.result).toBe('refused');
     expect(over.reasons!.join(' ')).toContain('over_daily_preq_limit: 8000000 + 8000000 > 15000000 (PREQ smallest units)');
@@ -505,7 +505,7 @@ describe('spending controls: per-recipient daily caps and near-limit warnings', 
     expect(again.reasons!.join(' ')).toContain(`over_daily_recipient_usd_limit: 0.02 + 0.02 > 0.03 USD to ${TRUSTED}`);
     expect((await t.agent.payAndFetch({ url: `https://${HOST}/b` })).result).toBe('paid');
     expect(t.wallet.n).toBe(2);
-    expect(t.history.recipientToday(TRUSTED)).toEqual({ count: 1, usd: 0.02, preq: 0n });
+    expect(t.history.recipientToday(TRUSTED)).toEqual({ count: 1, usd: 0.02, usdAtomic: 20000n, preq: 0n });
   });
   it('PREQ per-recipient cap (smallest units)', async () => {
     const env = { ...BASE, X402_PREQ_MINT: PREQ, X402_ALLOWED_ASSETS: 'PREQ', X402_PAY_WITH: 'PREQ', X402_MAX_PREQ_ATOMIC: '10000000', X402_MAX_PREQ_PER_DAY_ATOMIC: '100000000', X402_MAX_PREQ_PER_RECIPIENT_PER_DAY_ATOMIC: '12000000' };
