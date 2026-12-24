@@ -48,6 +48,18 @@ npm start -- http://127.0.0.1:4021/paid
 
 Because `fixes > 0`, the agent reports the `fix` findings and states that it will not pay.
 
+## Offline test
+
+```sh
+npm install
+npm test
+```
+
+No LLM API key, wallet or payment is needed. After `npm install`, the test runs without internet access: it starts two temporary servers on `127.0.0.1` and calls `runCheck402` directly, without the agent. It verifies that:
+
+- a valid Solana USDC `402` gives `fixes: 0` and a price of `0.05 USDC` (`usdcAmounts: ['50000']`)
+- a `402` with an empty `accepts` list gives `fixes > 0`
+
 ## Result fields
 
 The `check402` tool calls `runCheck402({ url })` and returns:
