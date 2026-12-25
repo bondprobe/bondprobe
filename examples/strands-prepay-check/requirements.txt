@@ -1,0 +1,3 @@
+# Only the agent run needs Strands. The check itself, the local
+# fixture server, and the tests are standard library only.
+strands-agents>=1.0,<2
