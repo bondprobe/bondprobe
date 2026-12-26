@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # BondProbe toolkit
 
 [![CI](https://github.com/bondprobe/bondprobe/actions/workflows/ci.yml/badge.svg)](https://github.com/bondprobe/bondprobe/actions/workflows/ci.yml)
