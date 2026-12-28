@@ -280,6 +280,13 @@ export function symbolOf(p: PayPolicy, mint: string): AssetSymbol | null {
 
 const usedToday = (usage: DayUsage, t: TokenSymbol) => (t === 'PREQ' ? usage.preq : usage.a402);
 
+/** Converts a USD cap to USDC smallest units (6 decimals) without IEEE-754 under-flooring (e.g. 0.58 * 1e6 → 580000n) */
+export const usdCapToAtomic = (usd: number): bigint =>
+  !Number.isFinite(usd) || usd <= 0 ? 0n : usd >= 1e15 ? BigInt(Number.MAX_SAFE_INTEGER) : BigInt(Math.floor(usd * 1e6 + 1e-6));
+/** Converts an accumulated USD total (a multiple of 1e-6) to exact USDC smallest units */
+export const usdUsedToAtomic = (usd: number): bigint =>
+  !Number.isFinite(usd) || usd <= 0 ? 0n : BigInt(Math.round(usd * 1e6));
+
 /** Evaluates one payment requirement against the policy (before signing) */
 /** CAIP-2 eip155:* = an EVM (Base) requirement */
 export const isEvmRequirement = (r: { network: unknown }) => typeof r.network === 'string' && r.network.startsWith('eip155:');
@@ -338,10 +345,12 @@ export function evaluate(p: PayPolicy, r: PaymentRequirements, usage: DayUsage, 
   let usd: number | null = null;
   if (asset === 'USDC' && amount > 0n) {
     usd = Number(amount) / 1e6;
-    if (usd > p.maxUsdPerPayment) reasons.push(`over_per_payment_limit: ${usd} USD > ${p.maxUsdPerPayment} USD`);
-    if (usage.usd + usd > p.maxUsdPerDay) reasons.push(`over_daily_usd_limit: ${usage.usd} + ${usd} > ${p.maxUsdPerDay} USD`);
-    if (p.maxUsdPerRecipientPerDay !== null && recipient.usd + usd > p.maxUsdPerRecipientPerDay) {
-      reasons.push(`over_daily_recipient_usd_limit: ${recipient.usd} + ${usd} > ${p.maxUsdPerRecipientPerDay} USD to ${sv(r.payTo)} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
+    const usedDay = usdUsedToAtomic(usage.usd);
+    const usedRecip = usdUsedToAtomic(recipient.usd);
+    if (amount > usdCapToAtomic(p.maxUsdPerPayment)) reasons.push(`over_per_payment_limit: ${usd} USD > ${p.maxUsdPerPayment} USD`);
+    if (usedDay + amount > usdCapToAtomic(p.maxUsdPerDay)) reasons.push(`over_daily_usd_limit: ${Number(usedDay) / 1e6} + ${usd} > ${p.maxUsdPerDay} USD`);
+    if (p.maxUsdPerRecipientPerDay !== null && usedRecip + amount > usdCapToAtomic(p.maxUsdPerRecipientPerDay)) {
+      reasons.push(`over_daily_recipient_usd_limit: ${Number(usedRecip) / 1e6} + ${usd} > ${p.maxUsdPerRecipientPerDay} USD to ${sv(r.payTo)} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
     }
   }
   let needsTokenConfirm = false;

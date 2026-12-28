@@ -10,7 +10,7 @@ import {
   TOKEN_PROGRAM, txId,
 } from './bond-tx.js';
 import type { History, HistoryEntry } from './history.js';
-import type { PayPolicy } from './policy.js';
+import { type PayPolicy, usdCapToAtomic, usdUsedToAtomic } from './policy.js';
 import { formatUnits } from './units.js';
 
 export interface BondPolicy {
@@ -76,7 +76,7 @@ export function priceCapCheck(bond: BondPolicy, a: BondAsset, price: bigint): st
 }
 /** A balance larger than the daily cap of its asset could never be paid */
 export function balanceFitsDaily(policy: PayPolicy, a: BondAsset, balance: bigint): string[] {
-  const cap = a.symbol === 'USDC' ? BigInt(Math.floor(policy.maxUsdPerDay * 1e6)) : (policy.tokenLimits.PREQ.perDay ?? 0n);
+  const cap = a.symbol === 'USDC' ? usdCapToAtomic(policy.maxUsdPerDay) : (policy.tokenLimits.PREQ.perDay ?? 0n);
   return balance > cap ? [`the balance alone is above the daily ${a.symbol} cap, so it could never be paid`] : [];
 }
 
@@ -138,12 +138,14 @@ export function dailyCheck(d: BondSignDeps, a: BondAsset, amount: bigint, recipi
   const out: string[] = [];
   if (recipient) {
     const r = d.history.recipientToday(recipient, d.now?.());
-    if (a.symbol === 'USDC' && d.policy.maxUsdPerRecipientPerDay !== null && r.usd + toUsd(amount) > d.policy.maxUsdPerRecipientPerDay + 1e-9) out.push(`over_daily_recipient_usd_limit: ${r.usd} + ${toUsd(amount)} > ${d.policy.maxUsdPerRecipientPerDay} USD to ${recipient} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
+    const rUsed = usdUsedToAtomic(r.usd);
+    if (a.symbol === 'USDC' && d.policy.maxUsdPerRecipientPerDay !== null && rUsed + amount > usdCapToAtomic(d.policy.maxUsdPerRecipientPerDay)) out.push(`over_daily_recipient_usd_limit: ${Number(rUsed) / 1e6} + ${toUsd(amount)} > ${d.policy.maxUsdPerRecipientPerDay} USD to ${recipient} (X402_MAX_USD_PER_RECIPIENT_PER_DAY)`);
     if (a.symbol !== 'USDC' && d.policy.maxPreqPerRecipientPerDay !== null && r.preq + amount > d.policy.maxPreqPerRecipientPerDay) out.push(`over_daily_recipient_preq_limit: ${fmt(a, r.preq)} + ${fmt(a, amount)} > ${fmt(a, d.policy.maxPreqPerRecipientPerDay)} to ${recipient} (X402_MAX_PREQ_PER_RECIPIENT_PER_DAY_ATOMIC)`);
   }
   if (t.count + 1 > d.policy.maxPaymentsPerDay) out.push(`daily payment count reached (${d.policy.maxPaymentsPerDay}, X402_MAX_PAYMENTS_PER_DAY)`);
   if (a.symbol === 'USDC') {
-    if (t.usd + toUsd(amount) > d.policy.maxUsdPerDay + 1e-9) out.push(`daily USDC cap: ${t.usd} USD used + ${toUsd(amount)} USD > ${d.policy.maxUsdPerDay} USD (X402_MAX_USD_PER_DAY)`);
+    const tUsed = usdUsedToAtomic(t.usd);
+    if (tUsed + amount > usdCapToAtomic(d.policy.maxUsdPerDay)) out.push(`daily USDC cap: ${Number(tUsed) / 1e6} USD used + ${toUsd(amount)} USD > ${d.policy.maxUsdPerDay} USD (X402_MAX_USD_PER_DAY)`);
   } else {
     const cap = d.policy.tokenLimits.PREQ.perDay ?? 0n;
     if (t.preq + amount > cap) out.push(`daily PREQ cap: ${fmt(a, t.preq)} used + ${fmt(a, amount)} > ${fmt(a, cap)} (X402_MAX_PREQ_PER_DAY_ATOMIC)`);
