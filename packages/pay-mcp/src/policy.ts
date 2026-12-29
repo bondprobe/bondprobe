@@ -233,9 +233,27 @@ export interface LockPolicy {
 }
 export const WSOL_MINT = 'So11111111111111111111111111111111111111112';
 
+/** "yes" or "no" only. A value meant to turn the lock on (true, 1, YES) must never be read as "off": a typo stops the server. */
+function lockOnOff(raw: string | undefined, name: string): boolean {
+  const t = (raw ?? '').trim();
+  if (t === '' || t === 'no') return false;
+  if (t === 'yes') return true;
+  throw new Error(`${name}=${JSON.stringify(raw)} is not "yes" or "no"; write ${name}=yes to require a seller lock`);
+}
+
 function lockPolicyFromEnv(env: PolicyEnv): LockPolicy {
-  const always = env.X402_REQUIRE_LOCK === 'yes';
-  const aboveUsd = Number(env.X402_REQUIRE_LOCK_ABOVE_USD) > 0 ? Number(env.X402_REQUIRE_LOCK_ABOVE_USD) : null;
+  const always = lockOnOff(env.X402_REQUIRE_LOCK, 'X402_REQUIRE_LOCK');
+  // Unset, empty or "off": no amount-based lock requirement. Anything else must be a positive number of USD
+  // (a typo must not loosen the requirement, as for the other USD limits above).
+  const aboveUsd = (() => {
+    const s = (env.X402_REQUIRE_LOCK_ABOVE_USD ?? '').trim();
+    if (!s || s === 'off') return null;
+    const v = Number(s);
+    if (!Number.isFinite(v) || v <= 0) {
+      throw new Error(`X402_REQUIRE_LOCK_ABOVE_USD=${JSON.stringify(s)} is not a positive number of USD (or "off"); to require a lock for every payment write X402_REQUIRE_LOCK=yes`);
+    }
+    return v;
+  })();
   const min: Partial<Record<LockAsset, bigint>> = {};
   for (const [a, v] of [['PREQ', env.X402_MIN_LOCK_PREQ_ATOMIC], ['USDC', env.X402_MIN_LOCK_USDC_ATOMIC], ['SOL', env.X402_MIN_LOCK_SOL_ATOMIC]] as const) {
     const x = atomic(v);
@@ -244,8 +262,15 @@ function lockPolicyFromEnv(env: PolicyEnv): LockPolicy {
   if ((always || aboveUsd !== null) && !Object.keys(min).length) {
     throw new Error('Lock requirement is on but no minimum is set: set at least one of X402_MIN_LOCK_PREQ_ATOMIC, X402_MIN_LOCK_USDC_ATOMIC, X402_MIN_LOCK_SOL_ATOMIC (smallest units).');
   }
-  const days = Number(env.X402_MIN_LOCK_DAYS);
-  return { always, aboveUsd, minDays: Number.isFinite(days) && days >= 0 && env.X402_MIN_LOCK_DAYS ? days : 90, min };
+  // Unset or empty: the default 90 days. Set but not a number of days: refuse to start, never fall back quietly.
+  const minDays = (() => {
+    const s = (env.X402_MIN_LOCK_DAYS ?? '').trim();
+    if (!s) return 90;
+    const v = Number(s);
+    if (!Number.isFinite(v) || v < 0) throw new Error(`X402_MIN_LOCK_DAYS=${JSON.stringify(s)} is not a number of days (0 or more); remove it to use the default 90`);
+    return v;
+  })();
+  return { always, aboveUsd, minDays, min };
 }
 
 /** Whether this payment option needs a seller lock check */

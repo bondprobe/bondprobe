@@ -192,6 +192,7 @@ For larger payments you can pay only sellers that have locked funds on-chain for
 | Minimum SOL locked as wrapped SOL (smallest units, lamports; 1 SOL = 1,000,000,000) | `X402_MIN_LOCK_SOL_ATOMIC` | not set |
 
 - Assets are treated the same way: the seller passes if any asset you set meets its minimum. Turning the requirement on without any minimum stops the server at start.
+- These settings fail closed: `X402_REQUIRE_LOCK` takes only `yes` or `no`, and `X402_REQUIRE_LOCK_ABOVE_USD` only a positive number of USD or `off`. Anything else (`true`, `1`, `$10`) stops the server at start rather than quietly leaving the requirement off.
 - Before signing, pay-mcp reads `https://<seller host>/.well-known/agent402.json` (made with `signRegistration` from `@bondprobe/pay-server`), checks the signatures, then reads each listed Jupiter Lock escrow or Streamflow contract on-chain (read-only, through `X402_RPC_URL` or the public RPC).
 - A lock counts only if nobody can cancel it or change its recipient, it was not cancelled, and its recipient key signed the seller's registration.
 - Results show the facts: each lock, how much is locked now and at the deadline, and why a lock did not count.

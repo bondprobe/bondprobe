@@ -12,7 +12,7 @@ import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymen
 import { HTTPFacilitatorClient, x402ResourceServer, type FacilitatorClient } from '@x402/core/server';
 import type { Network, PaymentPayload, PaymentRequirements, SettleResponse } from '@x402/core/types';
 import { ExactEvmScheme } from '@x402/evm/exact/server';
-import { memoryX402Ledger, paidCacheControl, sha256Hex, SUPPORTED_TIMEOUT_MS, withTimeLimit, type X402Ledger } from './x402.js';
+import { IN_PROGRESS_TTL_MS, memoryX402Ledger, paidCacheControl, sha256Hex, SUPPORTED_TIMEOUT_MS, withTimeLimit, type X402Ledger } from './x402.js';
 import { discoveryProblems, type DiscoveryConfig } from './discovery.js';
 import { extensionsOf, type BondExtensionConfig } from './bond-ext.js';
 import type { PaymentInfo } from './gate.js';
@@ -52,6 +52,15 @@ const AUTH_LOG_LOOKBACK = 9_000n;
 /** Blocks per eth_getLogs call (within the limits of common RPC plans) */
 const AUTH_LOG_WINDOW = 500n;
 const topicOf = (addr: string) => `0x${addr.slice(2).toLowerCase().padStart(64, '0')}`;
+
+/** Margin left for settling and answering after the on-chain decision, inside one replay-protection claim. */
+const RECHECK_MARGIN_MS = 10_000;
+/**
+ * How long the post-handler on-chain decision may take. A gated request must finish inside one in-progress claim
+ * (IN_PROGRESS_TTL_MS), so the budget is what is left after the handler and a margin, and never less than 5 s.
+ */
+export const evmRecheckBudgetMs = (handlerTimeoutMs = 40_000): number =>
+  Math.max(5_000, IN_PROGRESS_TTL_MS - handlerTimeoutMs - RECHECK_MARGIN_MS);
 
 const AUTHORIZATION_STATE = '0xe94a0102'; // authorizationState(address,bytes32)
 const HEX20 = /^0x[0-9a-fA-F]{40}$/;
@@ -252,16 +261,29 @@ export function createEvmPaymentGate(c: EvmGateConfig): EvmPaymentGate {
   }
 
   /** Whether this authorization paid us: the transfer itself when the reader can tell, else only that the nonce was used */
-  const paidOnChain = (auth: Authorization): Promise<boolean | null> =>
-    (chain.authorizationPaid
-      ? chain.authorizationPaid(usdc.address, auth.from, auth.nonce, c.payTo, auth.value)
-      : chain.authorizationUsed(usdc.address, auth.from, auth.nonce)).catch(() => null);
-  /** Polls the chain after a reported settlement */
-  async function usedOnChain(auth: Authorization, delays: number[]): Promise<boolean | null> {
+  const paidOnChain = (auth: Authorization, budgetMs = evmRecheckBudgetMs(c.handlerTimeoutMs)): Promise<boolean | null> =>
+    withTimeLimit(
+      (chain.authorizationPaid
+        ? chain.authorizationPaid(usdc.address, auth.from, auth.nonce, c.payTo, auth.value)
+        : chain.authorizationUsed(usdc.address, auth.from, auth.nonce)).catch(() => null),
+      budgetMs,
+      null,
+    );
+  /**
+   * Polls the chain after a reported settlement, inside one deadline. One decision can cost about 20 RPC round trips
+   * (authorizationState, eth_blockNumber and up to AUTH_LOG_LOOKBACK / AUTH_LOG_WINDOW eth_getLogs calls), so on a slow
+   * or rate-limited RPC the poll could otherwise outlive the replay-protection claim: past IN_PROGRESS_TTL_MS the same
+   * authorization is reclaimed as a new payment and the handler runs again for one payment. Out of time counts as
+   * "cannot tell", so the answer is reported as pending or kept as result-unknown, never as paid.
+   */
+  async function usedOnChain(auth: Authorization, delays: number[], budgetMs: number): Promise<boolean | null> {
+    const deadline = now() + budgetMs;
     let last: boolean | null = null;
     for (const wait of delays) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
-      last = await paidOnChain(auth);
+      const left = deadline - now();
+      if (left <= 0) return last;
+      last = await paidOnChain(auth, left);
       if (last) return true;
     }
     return last;
@@ -292,7 +314,10 @@ export function createEvmPaymentGate(c: EvmGateConfig): EvmPaymentGate {
       if (auth.to.toLowerCase() !== c.payTo.toLowerCase()) return refuse('recipient_mismatch', 'The authorization pays a different address.');
       if (BigInt(auth.value) !== BigInt(accepted.amount)) return refuse('amount_mismatch', 'The authorization amount differs from the price.');
       const key = await sha256Hex(`${c.network}|${auth.from.toLowerCase()}|${auth.nonce.toLowerCase()}`);
-      const claim = await ledger.claim(key, now());
+      const claimedAt = now();
+      const claim = await ledger.claim(key, claimedAt);
+      // Verify and settle spend the same claim (the facilitator client allows 90 s for each), so what is left is counted from the claim
+      const recheckLeft = () => Math.max(5_000, Math.min(evmRecheckBudgetMs(c.handlerTimeoutMs), claimedAt + IN_PROGRESS_TTL_MS - RECHECK_MARGIN_MS - now()));
       if (!claim.ok) return json(409, { error: 'payment_already_used', state: claim.state, message: claim.state === 'fulfilled' ? 'This payment has already been used.' : 'This payment is being processed.' });
       // Expiry is checked after the claim: a retry of a payment whose settlement result is unknown is decided on chain only (below),
       // so a buyer whose transfer landed before validBefore is not refused after it; a fresh expired authorization is released and refused.
@@ -369,12 +394,12 @@ export function createEvmPaymentGate(c: EvmGateConfig): EvmPaymentGate {
         try { s = await q.server.settlePayment(payload, accepted); } catch (e) { said = settleFailureReason(e) ?? undefined; }
         reported = s;
         if (s && s.success) {
-          const used = await usedOnChain(auth, [0, ...(c.confirmDelaysMs ?? [1000, 2000, 4000])]);
+          const used = await usedOnChain(auth, [0, ...(c.confirmDelaysMs ?? [1000, 2000, 4000])], recheckLeft());
           settlement = s;
           confirmation = used ? 'confirmed' : 'pending';
         } else {
           if (s && !s.success) said = s.errorReason ?? 'settle_failed';
-          const used = await paidOnChain(auth);
+          const used = await paidOnChain(auth, recheckLeft());
           if (used === true) {
             settlement = { success: true, transaction: s?.transaction ?? '', network: c.network as Network, payer: auth.from } as SettleResponse;
             confirmation = 'confirmed';

@@ -14,7 +14,7 @@ import { RECEIPT_HEADER, SOURCE_HEADER, sha256Hex, signReceipt, sourceFromHeader
 import { A402_DEPRECATION_WARNING, PREQ_DECIMALS, PREQ_MAINNET_MINT, PREQ_TOKEN_PROGRAM } from './preq.js';
 import {
   paidCacheControl,
-  buildRequirements, chooseFacilitator, facilitatorForFeePayer, memoryX402Ledger, paymentResponseHeader, settleVerified, verifyPaymentHeader, withTimeLimit,
+  buildRequirements, chooseFacilitator, facilitatorForFeePayer, IN_PROGRESS_TTL_MS, memoryX402Ledger, paymentResponseHeader, settleVerified, verifyPaymentHeader, withTimeLimit,
   type Asset, type NamedFacilitator, type Offer, type ProcessDeps, type X402Config, type X402Ledger,
 } from './x402.js';
 import { discoveryProblems, type DiscoveryConfig } from './discovery.js';
@@ -158,6 +158,15 @@ export function createPaymentGate(c: GateConfig): PaymentGate {
   if (c.discovery) {
     const problems = discoveryProblems(c.resource?.description, c.discovery);
     if (problems.length) throw new Error(`config.discovery: ${problems.join('; ')}`);
+  }
+  // A request must finish inside one in-progress claim: past IN_PROGRESS_TTL_MS the same payment is reclaimed as new,
+  // so a retry arriving in the overlap runs the handler a second time for one payment.
+  const handlerMs = c.handlerTimeoutMs ?? 40_000;
+  const recheckMs = (c.confirmDelaysMs ?? [1000, 2000, 4000]).reduce((a, b) => a + b, 0);
+  if (handlerMs + recheckMs >= IN_PROGRESS_TTL_MS) {
+    (c.warn ?? console.warn)(
+      `config.handlerTimeoutMs (${handlerMs} ms) plus the on-chain recheck (${recheckMs} ms) reaches the ${IN_PROGRESS_TTL_MS} ms replay-protection window: a retry of the same payment arriving after that window is treated as a new payment and the handler runs again. Lower handlerTimeoutMs, or pass a ledger that holds a claim for at least ${handlerMs + recheckMs} ms.`,
+    );
   }
   const tokens: TokenPayment[] = [c.preq, c.a402].filter((t): t is TokenPayment => !!t);
   const now = c.now ?? (() => Date.now());

@@ -39,12 +39,26 @@ export interface BondPolicyEnv {
   X402_BOND_CONFIRM_ABOVE_PREQ_ATOMIC?: string;
 }
 export function bondPolicyFromEnv(env: BondPolicyEnv): BondPolicy {
-  const pos = (s: string | undefined) => (s && Number(s) > 0 ? Number(s) : null);
+  // Unset or empty: the default. Set but not a positive number: refuse to start, so a typo (a stray space, "7d", "10%")
+  // cannot quietly replace a stricter bond rule with the looser default.
+  const pos = (s: string | undefined, name: string): number | null => {
+    const t = (s ?? '').trim();
+    if (!t) return null;
+    const v = Number(t);
+    if (!Number.isFinite(v) || v <= 0) throw new Error(`${name}=${JSON.stringify(s)} is not a positive number; fix it or remove it`);
+    return v;
+  };
+  const minBondBps = (s: string | undefined): bigint => {
+    const t = (s ?? '').trim();
+    if (!t) return 500n;
+    if (!/^\d+$/.test(t)) throw new Error(`X402_BOND_MIN_SELLER_BOND_BPS=${JSON.stringify(s)} is not a whole number of basis points (500 = 5%); fix it or remove it to use the default 500`);
+    return BigInt(t);
+  };
   return {
     sellers: (env.X402_BOND_SELLERS ?? '').split(',').map((x) => x.trim()).filter(Boolean),
-    maxPriceUsd: pos(env.X402_BOND_MAX_USD),
-    minBondBps: env.X402_BOND_MIN_SELLER_BOND_BPS && /^\d+$/.test(env.X402_BOND_MIN_SELLER_BOND_BPS) ? BigInt(env.X402_BOND_MIN_SELLER_BOND_BPS) : 500n,
-    maxDays: pos(env.X402_BOND_MAX_DAYS) ?? 30,
+    maxPriceUsd: pos(env.X402_BOND_MAX_USD, 'X402_BOND_MAX_USD'),
+    minBondBps: minBondBps(env.X402_BOND_MIN_SELLER_BOND_BPS),
+    maxDays: pos(env.X402_BOND_MAX_DAYS, 'X402_BOND_MAX_DAYS') ?? 30,
     confirmAboveUsd: env.X402_BOND_CONFIRM_ABOVE_USD && Number(env.X402_BOND_CONFIRM_ABOVE_USD) >= 0 ? Number(env.X402_BOND_CONFIRM_ABOVE_USD) : 0,
     maxPreqAtomic: env.X402_BOND_MAX_PREQ_ATOMIC && /^\d+$/.test(env.X402_BOND_MAX_PREQ_ATOMIC.trim()) && BigInt(env.X402_BOND_MAX_PREQ_ATOMIC.trim()) > 0n ? BigInt(env.X402_BOND_MAX_PREQ_ATOMIC.trim()) : null,
     confirmAbovePreqAtomic: env.X402_BOND_CONFIRM_ABOVE_PREQ_ATOMIC && /^\d+$/.test(env.X402_BOND_CONFIRM_ABOVE_PREQ_ATOMIC.trim()) ? BigInt(env.X402_BOND_CONFIRM_ABOVE_PREQ_ATOMIC.trim()) : 0n,

@@ -137,7 +137,11 @@ export interface X402Ledger {
   release(key: string): Promise<void>;
 }
 
-const IN_PROGRESS_TTL_MS = 120_000;
+/**
+ * How long one in-progress claim on a payment holds the key. A claim older than this is reclaimed as a new payment,
+ * so a request must finish (handler + on-chain recheck) well inside it; createPaymentGate warns when it cannot.
+ */
+export const IN_PROGRESS_TTL_MS = 120_000;
 /**
   * When the settlement result is unknown and the transaction is still not on-chain after this time, it can no longer be processed
   * (blockhash is valid for 150 blocks ≈ 60 to 90 s, with margin)

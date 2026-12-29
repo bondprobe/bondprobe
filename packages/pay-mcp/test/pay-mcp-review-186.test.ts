@@ -1,11 +1,19 @@
 // 186: pay-mcp fixes from the external scan of packages/pay-mcp/src: public-host check for requests outside the payment
 // allowlist, Bond per-recipient daily caps, receipts must name the known settlement transaction.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { publicHostProblem, hostTextBlocked } from '@bondprobe/pay-mcp/netguard';
 import { directoryUrlProblem } from '@bondprobe/pay-mcp/bond-directory';
 import { dailyCheck } from '@bondprobe/pay-mcp/bond-sign';
 import { policyFromEnv } from '@bondprobe/pay-mcp/policy';
 import { checkReceipt } from '@bondprobe/pay-mcp/receipt';
+
+// The address check is skipped behind an HTTP(S) proxy and with X402_DNS_CHECK=off (netguard.dnsCheckOff), both read
+// from the ambient environment. These cases are about the check itself, so the environment is neutralized here; without
+// this the suite fails on any machine or CI runner that sets HTTPS_PROXY.
+const DNS_ENV = ['X402_DNS_CHECK', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'] as const;
+const savedDnsEnv: Record<string, string | undefined> = {};
+beforeAll(() => { for (const k of DNS_ENV) { savedDnsEnv[k] = process.env[k]; delete process.env[k]; } });
+afterAll(() => { for (const k of DNS_ENV) { if (savedDnsEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedDnsEnv[k]; } });
 
 describe('186 public-host check', () => {
   it('private names and addresses are refused by text; names resolving to private addresses are refused after lookup', async () => {
